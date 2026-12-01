@@ -7,6 +7,16 @@ const taskSchema = new mongoose.Schema({
   status: { type: String, enum: ['To Do', 'In Progress', 'Done'], required: true, default: 'To Do' },
   dueDate: { type: Date, default: null },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  attachment: {
+    type: {
+      url: { type: String, required: true, match: /^https:\/\// },
+      publicId: { type: String, required: true },
+      originalName: { type: String, required: true },
+      mimeType: { type: String, required: true },
+      size: { type: Number, required: true, max: 5 * 1024 * 1024 },
+    },
+    default: null,
+  },
 }, { timestamps: true })
 
 taskSchema.index({ status: 1, priority: 1 })

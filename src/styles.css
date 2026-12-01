@@ -373,6 +373,11 @@ h1:focus { outline: none; }
 .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 9px; margin-top: 5px; padding-top: 15px; border-top: 1px solid #eaece4; }
 
+.task-attachment { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 9px; width: 100%; margin-top: 12px; color: var(--accent); font-size: .86rem; font-weight: 650; text-decoration: none; }
+.task-attachment img { width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 6px; object-fit: cover; background: #edf1e8; }
+.task-attachment:hover span { text-decoration: underline; }
+.form-field input[type='file'] { padding: 7px; cursor: pointer; }
+
 @keyframes reveal { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes active-mark { from { transform: scaleY(.45); opacity: .4; } to { transform: scaleY(1); opacity: 1; } }
 @keyframes trace-rise { from { transform: scaleY(.15); opacity: .2; } to { transform: scaleY(1); opacity: .64; } }

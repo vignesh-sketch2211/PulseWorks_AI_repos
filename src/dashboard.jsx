@@ -137,6 +137,12 @@ export function TaskCard({ task }) {
       </div>
       <h3>{task.title}</h3>
       {task.description && <p>{task.description}</p>}
+      {task.attachment?.url?.startsWith('https://') && (
+        <a className="task-attachment" href={task.attachment.url} target="_blank" rel="noopener noreferrer">
+          <img src={task.attachment.url} alt="" loading="lazy" />
+          <span>View attachment</span>
+        </a>
+      )}
       <footer className="task-card-footer">
         <span className={`priority-label ${task.priority.toLowerCase()}`}>
           <span className="priority-dot" aria-hidden="true" /> {task.priority} priority

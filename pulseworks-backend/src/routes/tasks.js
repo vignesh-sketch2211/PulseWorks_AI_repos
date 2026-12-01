@@ -1,10 +1,37 @@
 import { Router } from 'express'
 import { body, param, query } from 'express-validator'
 import mongoose from 'mongoose'
+import multer from 'multer'
+import { v2 as cloudinary } from 'cloudinary'
 import Task from '../models/task.js'
 import { handleValidation } from '../middleware/validate.js'
 
 const router = Router()
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter(_req, file, callback) {
+    if (!file.mimetype.startsWith('image/')) return callback(Object.assign(new Error('Only image attachments are allowed'), { status: 400 }))
+    callback(null, true)
+  },
+})
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+  secure: true,
+})
+
+function uploadToCloudinary(file) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: 'pulseworks/tasks', resource_type: 'image' },
+      (error, result) => error ? reject(error) : resolve(result),
+    )
+    stream.end(file.buffer)
+  })
+}
 
 const objectId = param('id').isMongoId().withMessage('Invalid task identifier')
 const optionalOwner = body('owner').optional({ nullable: true }).isMongoId().withMessage('Invalid owner identifier')
@@ -40,7 +67,7 @@ router.get('/:id', [objectId, handleValidation], async (req, res, next) => {
   } catch (error) { next(error) }
 })
 
-router.post('/', [
+router.post('/', upload.single('attachment'), [
   body('title').isString().trim().isLength({ min: 1, max: 120 }).escape(),
   body('description').optional({ nullable: true }).isString().trim().isLength({ max: 1000 }).escape(),
   body('priority').optional().isIn(['Low', 'Medium', 'High']),
@@ -55,6 +82,21 @@ router.post('/', [
       const ownerExists = await mongoose.connection.collection('users').findOne({ _id: new mongoose.Types.ObjectId(allowed.owner) })
       if (!ownerExists) return res.status(400).json({ error: 'Owner not found' })
     }
+
+    if (req.file) {
+      const uploaded = await uploadToCloudinary(req.file)
+      if (!uploaded.secure_url?.startsWith('https://')) {
+        return res.status(502).json({ error: 'Cloudinary did not return a secure HTTPS URL' })
+      }
+      allowed.attachment = {
+        url: uploaded.secure_url,
+        publicId: uploaded.public_id,
+        originalName: req.file.originalname,
+        mimeType: req.file.mimetype,
+        size: req.file.size,
+      }
+    }
+
     const task = await Task.create(allowed)
     res.status(201).json(task)
   } catch (error) { next(error) }
@@ -92,6 +134,35 @@ router.delete('/:id', [objectId, handleValidation], async (req, res, next) => {
   try {
     const task = await Task.findByIdAndDelete(req.params.id)
     if (!task) return res.status(404).json({ error: 'Task not found' })
+    res.status(204).send()
+  } catch (error) { next(error) }
+})
+
+router.post('/:id/attachments', [objectId, upload.single('file'), handleValidation], async (req, res, next) => {
+  try {
+    const task = await Task.findById(req.params.id)
+    if (!task) return res.status(404).json({ error: 'Task not found' })
+
+    const result = await uploadToCloudinary(req.file)
+    task.attachments.push({ url: result.secure_url, publicId: result.public_id, filename: req.file.originalname })
+    await task.save()
+
+    res.status(201).json(task)
+  } catch (error) { next(error) }
+})
+
+router.delete('/:id/attachments/:attachmentId', [objectId, handleValidation], async (req, res, next) => {
+  try {
+    const task = await Task.findById(req.params.id)
+    if (!task) return res.status(404).json({ error: 'Task not found' })
+
+    const attachment = task.attachments.id(req.params.attachmentId)
+    if (!attachment) return res.status(404).json({ error: 'Attachment not found' })
+
+    await cloudinary.uploader.destroy(attachment.publicId, { resource_type: 'image' })
+    attachment.remove()
+    await task.save()
+
     res.status(204).send()
   } catch (error) { next(error) }
 })

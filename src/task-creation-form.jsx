@@ -24,6 +24,8 @@ export function TaskCreationForm({ onCreate, onClose }) {
   const dialogRef = useRef(null)
   const titleRef = useRef(null)
   const [errors, setErrors] = useState({})
+  const [attachment, setAttachment] = useState(null)
+  const [uploading, setUploading] = useState(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -41,16 +43,66 @@ export function TaskCreationForm({ onCreate, onClose }) {
     onClose()
   }
 
-  function handleSubmit(event) {
+  function handleCancel(event) {
+    event.preventDefault()
+    closeForm()
+  }
+
+  function handleAttachment(event) {
+    const file = event.target.files?.[0] ?? null
+    if (!file) {
+      setAttachment(null)
+      return
+    }
+    if (!file.type.startsWith('image/')) {
+      setAttachment(null)
+      setErrors((current) => ({ ...current, attachment: 'Choose an image file.' }))
+      event.target.value = ''
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAttachment(null)
+      setErrors((current) => ({ ...current, attachment: 'The image must be 5 MB or smaller.' }))
+      event.target.value = ''
+      return
+    }
+    setErrors((current) => ({ ...current, attachment: undefined }))
+    setAttachment(file)
+  }
+
+  async function handleSubmit(event) {
     event.preventDefault()
     const form = event.currentTarget
-    const data = Object.fromEntries(new FormData(form))
+    const data = Object.fromEntries(new FormData(form).entries())
     if (form.elements.dueDate.validity.badInput) data.dueDate = null
 
     const result = taskInputSchema.safeParse(data)
     if (result.success) {
-      dialogRef.current.close()
-      onCreate(result.data)
+      if (attachment) {
+        setUploading(true)
+        const multipart = new FormData()
+        Object.entries(result.data).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) multipart.append(key, value)
+        })
+        multipart.append('attachment', attachment)
+
+        try {
+          const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:4000'
+          const response = await fetch(`${apiUrl}/api/tasks`, { method: 'POST', body: multipart })
+          const created = await response.json()
+          if (!response.ok) throw new Error(created.error || 'Could not upload the attachment')
+          dialogRef.current.close()
+          onCreate({ ...created, id: created._id })
+          return
+        } catch (error) {
+          setErrors({ form: error.message })
+        } finally {
+          setUploading(false)
+        }
+      } else {
+        dialogRef.current.close()
+        onCreate(result.data)
+      }
       return
     }
 
@@ -60,11 +112,6 @@ export function TaskCreationForm({ onCreate, onClose }) {
       nextErrors[field] ??= issue.message
     }
     setErrors(nextErrors)
-  }
-
-  function handleCancel(event) {
-    event.preventDefault()
-    closeForm()
   }
 
   return (
@@ -95,10 +142,23 @@ export function TaskCreationForm({ onCreate, onClose }) {
             {(props) => <input {...props} type="date" />}
           </Field>
         </div>
+        <Field name="attachment" label="Attachment" optional error={errors.attachment}>
+          {(props) => (
+            <input
+              {...props}
+              type="file"
+              accept="image/*"
+              onChange={handleAttachment}
+              disabled={uploading}
+            />
+          )}
+        </Field>
         {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
         <div className="dialog-actions">
           <button className="button secondary" type="button" onClick={closeForm}>Cancel</button>
-          <button className="button primary" type="submit"><Plus size={18} aria-hidden="true" /> Create task</button>
+          <button className="button primary" type="submit" disabled={uploading}>
+            {uploading ? 'Uploading...' : <><Plus size={18} aria-hidden="true" /> Create task</>}
+          </button>
         </div>
       </form>
     </dialog>

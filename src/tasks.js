@@ -32,6 +32,13 @@ const storedTasksSchema = z.array(z.strictObject({
   priority,
   dueDate: dueDate.optional(),
   status: z.enum(statuses),
+  attachment: z.object({
+    url: z.string().regex(/^https:\/\//),
+    publicId: z.string(),
+    originalName: z.string(),
+    mimeType: z.string(),
+    size: z.number().max(5 * 1024 * 1024),
+  }).optional(),
 })).refine((tasks) => new Set(tasks.map((task) => task.id)).size === tasks.length)
 
 export const sampleTasks = [
