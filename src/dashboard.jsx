@@ -26,7 +26,7 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium',
 const dueDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
 const traceHeights = [4, 7, 5, 11, 16, 25, 11, 4, 9, 17, 30, 49, 74, 39, 18, 8, 6, 16, 23, 12, 6, 11, 19, 35, 23, 13, 8, 4]
 
-export function Navbar({ appName, currentPage, menuOpen, onToggleMenu, onNavigate, onNewTask, newTaskRef, menuButtonRef }) {
+export function Navbar({ appName, currentPage, menuOpen, onToggleMenu, onNavigate, onNewTask, newTaskRef, menuButtonRef, user, onLogout }) {
   const MenuIcon = menuOpen ? X : Menu
   const currentLabel = workspaceLinks.find(({ path }) => path === currentPage)?.label
 
@@ -49,6 +49,12 @@ export function Navbar({ appName, currentPage, menuOpen, onToggleMenu, onNavigat
           <button className="button primary" type="button" ref={newTaskRef} onClick={onNewTask}>
             <Plus size={17} aria-hidden="true" /> New task
           </button>
+        )}
+        {user && (
+          <div className="account-control">
+            <span className="account-name">{user.name}<small>{user.role}</small></span>
+            <button className="button secondary" type="button" onClick={onLogout}>Log out</button>
+          </div>
         )}
       </div>
     </header>
