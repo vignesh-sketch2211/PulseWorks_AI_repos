@@ -6,6 +6,7 @@ import { Navbar, Sidebar, SystemBanner, TaskCard } from './dashboard.jsx'
 import { TaskCreationForm } from './task-creation-form.jsx'
 import { addTask, allTasksFilter, readTasks, sampleTasks, statuses } from './tasks.js'
 import { AnalyticsPage, NotFoundPage, SettingsPage } from './workspace-pages.jsx'
+import { AuthPage, useAuth } from './auth.jsx'
 import '@fontsource-variable/ibm-plex-sans'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './styles.css'
@@ -28,6 +29,8 @@ function readSamplePreference() {
 }
 
 function App() {
+  const auth = useAuth()
+  const [authMode, setAuthMode] = useState('login')
   const { pathname } = useLocation()
   const currentPage = Object.keys(pageTitles).find((path) => matchPath(path, pathname))
   const isTasksPage = currentPage === '/tasks'
@@ -95,6 +98,14 @@ function App() {
     newTaskRef.current.focus()
   }
 
+  if (auth.loading) {
+    return <main className="auth-page"><p className="auth-loading">Loading workspace…</p></main>
+  }
+
+  if (!auth.user) {
+    return <AuthPage mode={authMode} onModeChange={setAuthMode} onLogin={auth.login} onRegister={auth.register} appName={appName} />
+  }
+
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to content</a>
@@ -104,9 +115,11 @@ function App() {
         menuOpen={menuOpen}
         onToggleMenu={() => setMenuOpen(!menuOpen)}
         onNavigate={closeMobileMenu}
-        onNewTask={isTasksPage ? () => setFormOpen(true) : undefined}
+        onNewTask={isTasksPage && auth.user.role === 'Admin' ? () => setFormOpen(true) : undefined}
         newTaskRef={newTaskRef}
         menuButtonRef={menuButtonRef}
+        user={auth.user}
+        onLogout={auth.logout}
       />
       <div className="workspace-layout">
         <Sidebar menuOpen={menuOpen} currentPage={currentPage} activeFilter={activeFilter} counts={counts} onFilterChange={isTasksPage ? changeFilter : undefined} onNavigate={closeMobileMenu} />

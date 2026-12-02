@@ -5,8 +5,10 @@ import multer from 'multer'
 import { v2 as cloudinary } from 'cloudinary'
 import Task from '../models/task.js'
 import { handleValidation } from '../middleware/validate.js'
+import { requireAuth, requireRole } from '../middleware/auth.js'
 
 const router = Router()
+router.use(requireAuth)
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -67,7 +69,7 @@ router.get('/:id', [objectId, handleValidation], async (req, res, next) => {
   } catch (error) { next(error) }
 })
 
-router.post('/', upload.single('attachment'), [
+router.post('/', requireRole('Admin'), upload.single('attachment'), [
   body('title').isString().trim().isLength({ min: 1, max: 120 }).escape(),
   body('description').optional({ nullable: true }).isString().trim().isLength({ max: 1000 }).escape(),
   body('priority').optional().isIn(['Low', 'Medium', 'High']),
@@ -102,7 +104,7 @@ router.post('/', upload.single('attachment'), [
   } catch (error) { next(error) }
 })
 
-router.patch('/:id', [
+router.patch('/:id', requireRole('Admin'), [
   objectId,
   body().custom((value) => typeof value === 'object' && value !== null && Object.keys(value).length > 0).withMessage('At least one field is required'),
   body('title').optional().isString().trim().isLength({ min: 1, max: 120 }).escape(),
@@ -130,7 +132,7 @@ router.patch('/:id', [
   } catch (error) { next(error) }
 })
 
-router.delete('/:id', [objectId, handleValidation], async (req, res, next) => {
+router.delete('/:id', requireRole('Admin'), [objectId, handleValidation], async (req, res, next) => {
   try {
     const task = await Task.findByIdAndDelete(req.params.id)
     if (!task) return res.status(404).json({ error: 'Task not found' })
@@ -138,7 +140,7 @@ router.delete('/:id', [objectId, handleValidation], async (req, res, next) => {
   } catch (error) { next(error) }
 })
 
-router.post('/:id/attachments', [objectId, upload.single('file'), handleValidation], async (req, res, next) => {
+router.post('/:id/attachments', requireRole('Admin'), [objectId, upload.single('file'), handleValidation], async (req, res, next) => {
   try {
     const task = await Task.findById(req.params.id)
     if (!task) return res.status(404).json({ error: 'Task not found' })
@@ -151,7 +153,7 @@ router.post('/:id/attachments', [objectId, upload.single('file'), handleValidati
   } catch (error) { next(error) }
 })
 
-router.delete('/:id/attachments/:attachmentId', [objectId, handleValidation], async (req, res, next) => {
+router.delete('/:id/attachments/:attachmentId', requireRole('Admin'), [objectId, handleValidation], async (req, res, next) => {
   try {
     const task = await Task.findById(req.params.id)
     if (!task) return res.status(404).json({ error: 'Task not found' })

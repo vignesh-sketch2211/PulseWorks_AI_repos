@@ -13,6 +13,12 @@ npm run dev
 
 MongoDB must be running and `MONGODB_URI` must point to a valid database.
 
+## Authentication
+
+Set `JWT_SECRET` in `.env` to a long random value. Copy `.env.example` and restart the API. Passwords are bcrypt-hashed; sessions use a secure, HttpOnly, SameSite JWT cookie.
+
+Public registration creates a `Member`. Promote an existing account's `role` field to `Admin` in MongoDB to grant user and task management permissions.
+
 ## API
 
 - `GET /health`

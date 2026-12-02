@@ -88,7 +88,7 @@ export function TaskCreationForm({ onCreate, onClose }) {
 
         try {
           const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:4000'
-          const response = await fetch(`${apiUrl}/api/tasks`, { method: 'POST', body: multipart })
+          const response = await fetch(`${apiUrl}/api/tasks`, { method: 'POST', credentials: 'include', body: multipart })
           const created = await response.json()
           if (!response.ok) throw new Error(created.error || 'Could not upload the attachment')
           dialogRef.current.close()

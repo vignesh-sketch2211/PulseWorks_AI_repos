@@ -1,6 +1,7 @@
 import cors from 'cors'
 import express from 'express'
 import helmet from 'helmet'
+import cookieParser from 'cookie-parser'
 import taskRoutes from './routes/tasks.js'
 import userRoutes from './routes/users.js'
 import { errorHandler, notFound } from './middleware/error.js'
@@ -19,9 +20,11 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) return callback(null, true)
     return callback(new Error('Origin is not allowed by CORS policy'))
   },
+  credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   allowedHeaders: ['Content-Type'],
 }))
+app.use(cookieParser())
 app.use(express.json({ limit: '100kb' }))
 app.use(express.urlencoded({ extended: false, limit: '100kb' }))
 
