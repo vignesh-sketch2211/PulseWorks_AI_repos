@@ -269,6 +269,14 @@ h1:focus { outline: none; }
 .priority-label.medium .priority-dot { background: #a2742f; }
 .priority-label.high .priority-dot { background: #a64e3d; }
 .task-due { font-weight: 400; }
+.task-ai { margin: 0 -18px; padding: 11px 18px 13px; border-top: 1px solid #eaece4; }
+.task-ai-button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 0; border: 0; background: transparent; color: var(--accent); font-size: .82rem; font-weight: 700; }
+.task-ai-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.task-ai-button[aria-disabled='true'] { cursor: progress; }
+.task-ai-summary { display: grid; gap: 4px; margin: 9px 0 0 !important; padding: 9px 10px; border: 1px solid #dde7d7; border-radius: 7px; background: #f1f5ed; color: var(--ink) !important; font-size: .83rem !important; white-space: pre-wrap; }
+.task-ai-summary strong { color: var(--accent); font-size: .74rem; }
+.task-ai-error { margin: 8px 0 0 !important; color: #9e402d !important; font-size: .82rem !important; }
+.spin { animation: spin 750ms linear infinite; }
 
 .empty-state { display: grid; justify-items: center; gap: 10px; padding: 37px 16px; border: 1px dashed #bcc8bd; border-radius: 10px; color: var(--muted); text-align: center; animation: reveal 200ms var(--motion) both; }
 
