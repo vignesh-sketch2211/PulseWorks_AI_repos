@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Activity, CalendarDays, ChartNoAxesColumnIncreasing, CheckCircle2, ChevronRight, Circle, CircleDot, LayoutGrid, ListTodo, Menu, Plus, Settings, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Activity, CalendarDays, ChartNoAxesColumnIncreasing, CheckCircle2, ChevronRight, Circle, CircleDot, LayoutGrid, ListTodo, LoaderCircle, Menu, Plus, Settings, Sparkles, X } from 'lucide-react'
 import { Link } from 'react-router'
 import { allTasksFilter, statuses } from './tasks.js'
 
@@ -132,6 +132,45 @@ export function SystemBanner({ appName, mode }) {
 
 export function TaskCard({ task }) {
   const StatusIcon = icons[task.status]
+  const apiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:4000').replace(/\/$/, '')
+  const [summary, setSummary] = useState(task.aiSummary || '')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef(null)
+
+  useEffect(() => () => pending.current?.abort(), [])
+
+  async function summarize() {
+    if (pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${apiUrl}/api/ai/summarize`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: task.title,
+          description: task.description,
+          priority: task.priority,
+          status: task.status,
+          dueDate: task.dueDate,
+        }),
+        signal: controller.signal,
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || 'Could not summarize this task.')
+      setSummary(data.summary)
+    } catch (caught) {
+      if (!controller.signal.aborted) setError(caught.message)
+    } finally {
+      pending.current = null
+      setLoading(false)
+    }
+  }
 
   return (
     <article className="task-card">
@@ -160,6 +199,14 @@ export function TaskCard({ task }) {
           </span>
         )}
       </footer>
+      <div className="task-ai">
+        <button className="task-ai-button" type="button" onClick={summarize} aria-disabled={loading}>
+          {loading ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <Sparkles size={15} aria-hidden="true" />}
+          {loading ? 'Summarizing…' : summary ? 'Refresh summary' : 'AI summarize'}
+        </button>
+        {error && <p className="task-ai-error" role="alert">{error}</p>}
+        {summary && <p className="task-ai-summary"><strong>AI summary</strong><span>{summary}</span></p>}
+      </div>
     </article>
   )
 }

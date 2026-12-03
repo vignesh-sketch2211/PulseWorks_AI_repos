@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import taskRoutes from './routes/tasks.js'
 import userRoutes from './routes/users.js'
+import aiRoutes from './routes/ai.js'
 import { errorHandler, notFound } from './middleware/error.js'
 
 const app = express()
@@ -31,6 +32,7 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }))
 app.get('/health', (_req, res) => res.json({ status: 'ok' }))
 app.use('/api/tasks', taskRoutes)
 app.use('/api/users', userRoutes)
+app.use('/api/ai', aiRoutes)
 app.use(notFound)
 app.use(errorHandler)
 
