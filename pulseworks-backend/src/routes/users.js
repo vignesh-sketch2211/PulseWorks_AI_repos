@@ -30,7 +30,7 @@ function setSessionCookie(res, user) {
 }
 
 router.post('/register', [
-  body('name').isString().trim().isLength({ min: 1, max: 100 }).escape(),
+  body('name').isString().trim().isLength({ min: 1, max: 100 }),
   body('email').isEmail().normalizeEmail().isLength({ max: 254 }),
   body('password').isLength({ min: 8, max: 72 }).withMessage('Password must be 8–72 characters'),
   handleValidation,
@@ -105,7 +105,7 @@ router.get('/:id', requireAuth, requireRole('Admin'), [objectId, handleValidatio
 router.patch('/:id', requireAuth, requireRole('Admin'), [
   objectId,
   body().custom((value) => typeof value === 'object' && value !== null && Object.keys(value).length > 0).withMessage('At least one field is required'),
-  body('name').optional().isString().trim().isLength({ min: 1, max: 100 }).escape(),
+  body('name').optional().isString().trim().isLength({ min: 1, max: 100 }),
   body('role').optional().isIn(['Member', 'Admin']),
   body('isActive').optional().isBoolean().toBoolean(),
   handleValidation,

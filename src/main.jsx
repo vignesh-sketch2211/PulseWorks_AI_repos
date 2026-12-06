@@ -1,109 +1,263 @@
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CircleAlert, ClipboardList } from 'lucide-react'
-import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation } from 'react-router'
-import { Navbar, Sidebar, SystemBanner, TaskCard } from './dashboard.jsx'
+import {
+  createTask as createTaskRequest,
+  deleteTask as deleteTaskRequest,
+  fetchActivity,
+  fetchChatMessages,
+  fetchTasks,
+  getCurrentUser,
+  loginUser,
+  logoutUser,
+  registerUser,
+  updateTask as updateTaskRequest,
+} from './api.js'
+import { AuthPanel, Navbar, Sidebar, SystemBanner, TaskCard } from './dashboard.jsx'
+import { connectSocket, disconnectSocket } from './socket.js'
 import { TaskCreationForm } from './task-creation-form.jsx'
-import { addTask, allTasksFilter, readTasks, sampleTasks, statuses } from './tasks.js'
-import { AnalyticsPage, NotFoundPage, SettingsPage } from './workspace-pages.jsx'
-import { AuthPage, useAuth } from './auth.jsx'
-import '@fontsource-variable/ibm-plex-sans'
-import '@fontsource/ibm-plex-mono/latin-400.css'
+import { allTasksFilter, statuses } from './tasks.js'
+import { ActivityToasts, WorkspaceLivePanel } from './workspace-live.jsx'
 import './styles.css'
 
 const appName = import.meta.env.VITE_APP_NAME?.trim() || 'PulseWorks AI'
 const mode = import.meta.env.MODE
-const samplePreferenceKey = 'pulseworks-ai.show-sample-tasks'
-const pageTitles = {
-  '/tasks': 'Task dashboard',
-  '/analytics': 'Analytics',
-  '/settings': 'Settings',
-}
-
-function readSamplePreference() {
-  try {
-    return window.localStorage.getItem(samplePreferenceKey) !== 'false'
-  } catch {
-    return true
-  }
-}
 
 function App() {
-  const auth = useAuth()
-  const [authMode, setAuthMode] = useState('login')
-  const { pathname } = useLocation()
-  const currentPage = Object.keys(pageTitles).find((path) => matchPath(path, pathname))
-  const isTasksPage = currentPage === '/tasks'
-  const [workspace, setWorkspace] = useState(readTasks)
-  const [showSamples, setShowSamples] = useState(readSamplePreference)
-  const [preferenceSaved, setPreferenceSaved] = useState(true)
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
+  const [tasks, setTasks] = useState([])
+  const [tasksLoading, setTasksLoading] = useState(false)
+  const [tasksError, setTasksError] = useState('')
+  const [activities, setActivities] = useState([])
+  const [messages, setMessages] = useState([])
+  const [liveLoading, setLiveLoading] = useState(false)
+  const [socketConnected, setSocketConnected] = useState(false)
+  const [toasts, setToasts] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
   const [activeFilter, setActiveFilter] = useState(allTasksFilter)
   const [menuOpen, setMenuOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [announcement, setAnnouncement] = useState('')
   const newTaskRef = useRef(null)
   const menuButtonRef = useRef(null)
-  const mainRef = useRef(null)
-  const previousPath = useRef(pathname)
 
   useEffect(() => {
-    document.title = `${pageTitles[currentPage] ?? (pathname === '/' ? 'Task dashboard' : 'Page not found')} | ${appName}`
-    if (previousPath.current !== pathname) {
-      if (previousPath.current !== '/') mainRef.current.querySelector('h1')?.focus()
-      previousPath.current = pathname
-      setMenuOpen(false)
-      setFormOpen(false)
-    }
-  }, [currentPage, pathname])
+    document.title = `Task dashboard | ${appName}`
+  }, [])
 
-  const tasks = showSamples ? [...workspace.tasks, ...sampleTasks] : workspace.tasks
+  const loadTasks = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setTasksLoading(true)
+    setTasksError('')
+    try {
+      const data = await fetchTasks({ limit: 100 })
+      setTasks(data.tasks)
+    } catch (error) {
+      if (error.status === 401) {
+        setUser(null)
+        setTasks([])
+      } else {
+        setTasksError(error.message || 'Unable to load tasks from the server.')
+      }
+    } finally {
+      if (!silent) setTasksLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function restoreSession() {
+      try {
+        const data = await getCurrentUser()
+        if (!active) return
+        setUser(data.user)
+        await loadTasks()
+      } catch (error) {
+        if (!active) return
+        if (error.status && error.status !== 401) {
+          setAuthError(error.message || 'Unable to reach the PulseWorks API.')
+        }
+      } finally {
+        if (active) setAuthLoading(false)
+      }
+    }
+    restoreSession()
+    return () => { active = false }
+  }, [loadTasks])
+
+  const dismissToast = useCallback((toastId) => {
+    setToasts((prev) => prev.filter((item) => item.toastId !== toastId))
+  }, [])
+
+  useEffect(() => {
+    if (!user) {
+      disconnectSocket()
+      setSocketConnected(false)
+      setActivities([])
+      setMessages([])
+      setToasts([])
+      setUnreadCount(0)
+      return undefined
+    }
+
+    let active = true
+    setLiveLoading(true)
+
+    Promise.all([fetchActivity(30), fetchChatMessages(50)])
+      .then(([activityData, chatData]) => {
+        if (!active) return
+        setActivities(activityData.activities ?? [])
+        setMessages(chatData.messages ?? [])
+      })
+      .catch(() => {
+        // Non-blocking: live socket updates will still stream in.
+      })
+      .finally(() => {
+        if (active) setLiveLoading(false)
+      })
+
+    const socket = connectSocket()
+    setSocketConnected(socket.connected)
+
+    function onConnect() {
+      setSocketConnected(true)
+    }
+    function onDisconnect() {
+      setSocketConnected(false)
+    }
+    function onConnectError() {
+      setSocketConnected(false)
+    }
+    function onActivityNew(activity) {
+      setActivities((prev) => {
+        if (prev.some((item) => item.id === activity.id)) return prev
+        return [activity, ...prev].slice(0, 50)
+      })
+
+      if (activity.actorId !== user.id) {
+        setUnreadCount((count) => count + 1)
+        const toastId = `${activity.id}-${Date.now()}`
+        setToasts((prev) => [{ ...activity, toastId }, ...prev].slice(0, 4))
+        window.setTimeout(() => dismissToast(toastId), 5000)
+        loadTasks({ silent: true })
+      }
+    }
+    function onChatMessage(message) {
+      setMessages((prev) => {
+        if (prev.some((item) => item.id === message.id)) return prev
+        return [...prev, message].slice(-100)
+      })
+      if (message.senderId !== user.id) {
+        setUnreadCount((count) => count + 1)
+      }
+    }
+
+    socket.on('connect', onConnect)
+    socket.on('disconnect', onDisconnect)
+    socket.on('connect_error', onConnectError)
+    socket.on('activity:new', onActivityNew)
+    socket.on('chat:message', onChatMessage)
+
+    return () => {
+      active = false
+      socket.off('connect', onConnect)
+      socket.off('disconnect', onDisconnect)
+      socket.off('connect_error', onConnectError)
+      socket.off('activity:new', onActivityNew)
+      socket.off('chat:message', onChatMessage)
+    }
+  }, [user, dismissToast, loadTasks])
+
   const visibleTasks = activeFilter === allTasksFilter ? tasks : tasks.filter((task) => task.status === activeFilter)
   const counts = Object.fromEntries(statuses.map((status) => [status, tasks.filter((task) => task.status === status).length]))
   counts[allTasksFilter] = tasks.length
 
-  function closeMobileMenu() {
-    if (menuOpen && menuButtonRef.current.getClientRects().length) {
+  function changeFilter(filter) {
+    setActiveFilter(filter)
+    if (menuOpen && menuButtonRef.current?.getClientRects().length) {
       menuButtonRef.current.focus()
     }
     setMenuOpen(false)
   }
 
-  function changeFilter(filter) {
-    setActiveFilter(filter)
-    closeMobileMenu()
+  function jumpToLive() {
+    setUnreadCount(0)
+    document.getElementById('workspace-live')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  function changeSamplePreference(enabled) {
-    setShowSamples(enabled)
+  async function handleLogin(credentials) {
+    const data = await loginUser(credentials)
+    setAuthError('')
+    setUser(data.user)
+    await loadTasks()
+  }
+
+  async function handleRegister(details) {
+    const data = await registerUser(details)
+    setAuthError('')
+    setUser(data.user)
+    await loadTasks()
+  }
+
+  async function handleLogout() {
+    disconnectSocket()
     try {
-      window.localStorage.setItem(samplePreferenceKey, String(enabled))
-      setPreferenceSaved(true)
+      await logoutUser()
     } catch {
-      setPreferenceSaved(false)
+      // Clear local session state even if cookie has already expired.
+    }
+    setUser(null)
+    setTasks([])
+    setFormOpen(false)
+    setMenuOpen(false)
+  }
+
+  async function createTask(fields) {
+    const data = await createTaskRequest({ ...fields, status: 'To Do' })
+    const nextTasks = [data.task, ...tasks]
+    setTasks(nextTasks)
+    setActiveFilter(allTasksFilter)
+    setAnnouncement(`Task created: ${data.task.title}. ${nextTasks.length} tasks in the workspace.`)
+    closeForm()
+  }
+
+  async function handleStatusChange(taskId, status) {
+    setTasksError('')
+    try {
+      const data = await updateTaskRequest(taskId, { status })
+      setTasks((prev) => prev.map((item) => (item.id === taskId ? data.task : item)))
+      setAnnouncement(`Updated ${data.task.title} to ${status}.`)
+    } catch (error) {
+      if (error.status === 401) {
+        setUser(null)
+        setTasks([])
+      } else {
+        setTasksError(error.message || 'Unable to update task.')
+      }
     }
   }
 
-  function createTask(fields) {
-    const task = { ...fields, id: crypto.randomUUID(), createdAt: new Date().toISOString(), status: 'To Do' }
-    const updatedWorkspace = addTask(workspace, task)
-    setWorkspace(updatedWorkspace)
-    setActiveFilter(allTasksFilter)
-    const total = updatedWorkspace.tasks.length + (showSamples ? sampleTasks.length : 0)
-    setAnnouncement(`Task created: ${task.title}. ${total} ${total === 1 ? 'task' : 'tasks'} in the workspace.`)
-    closeForm()
+  async function handleDeleteTask(taskId) {
+    setTasksError('')
+    try {
+      await deleteTaskRequest(taskId)
+      setTasks((prev) => prev.filter((item) => item.id !== taskId))
+      setAnnouncement('Task deleted.')
+    } catch (error) {
+      if (error.status === 401) {
+        setUser(null)
+        setTasks([])
+      } else {
+        setTasksError(error.message || 'Unable to delete task.')
+      }
+      throw error
+    }
   }
 
   function closeForm() {
     setFormOpen(false)
-    newTaskRef.current.focus()
-  }
-
-  if (auth.loading) {
-    return <main className="auth-page"><p className="auth-loading">Loading workspace…</p></main>
-  }
-
-  if (!auth.user) {
-    return <AuthPage mode={authMode} onModeChange={setAuthMode} onLogin={auth.login} onRegister={auth.register} appName={appName} />
+    newTaskRef.current?.focus()
   }
 
   return (
@@ -111,64 +265,82 @@ function App() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       <Navbar
         appName={appName}
-        currentPage={currentPage}
+        user={user}
+        unreadCount={unreadCount}
         menuOpen={menuOpen}
         onToggleMenu={() => setMenuOpen(!menuOpen)}
-        onNavigate={closeMobileMenu}
-        onNewTask={isTasksPage && auth.user.role === 'Admin' ? () => setFormOpen(true) : undefined}
+        onNewTask={() => setFormOpen(true)}
+        onLogout={handleLogout}
+        onJumpToLive={jumpToLive}
         newTaskRef={newTaskRef}
         menuButtonRef={menuButtonRef}
-        user={auth.user}
-        onLogout={auth.logout}
       />
-      <div className="workspace-layout">
-        <Sidebar menuOpen={menuOpen} currentPage={currentPage} activeFilter={activeFilter} counts={counts} onFilterChange={isTasksPage ? changeFilter : undefined} onNavigate={closeMobileMenu} />
-        <main id="main-content" tabIndex={-1} ref={mainRef}>
-          <div className="workspace-content" key={currentPage ?? pathname}>
-            <Routes>
-              <Route path="/" element={<Navigate to="/tasks" replace />} />
-              <Route path="/tasks" element={(
-                <>
-                  <h1 tabIndex={-1}>Task dashboard</h1>
-                  <SystemBanner appName={appName} mode={mode} />
-                  {!workspace.storageAvailable && (
-                    <p className="storage-notice" role="status">
-                      <CircleAlert size={19} aria-hidden="true" /> Browser storage is unavailable. Changes made now may be lost on reload.
-                    </p>
-                  )}
-                  <section className="task-section" aria-labelledby="task-section-title">
-                    <div className="section-heading">
-                      <h2 id="task-section-title">{activeFilter}</h2>
-                      <span>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}</span>
+      <div className={user ? 'workspace-layout' : 'workspace-layout workspace-layout--auth'}>
+        {user && <Sidebar menuOpen={menuOpen} activeFilter={activeFilter} counts={counts} onFilterChange={changeFilter} />}
+        <main id="main-content" tabIndex={-1}>
+          <div className="workspace-content">
+            <h1>Task dashboard</h1>
+            <SystemBanner appName={appName} mode={mode} />
+            {authLoading ? (
+              <div className="empty-state" role="status">
+                <p>Checking session...</p>
+              </div>
+            ) : !user ? (
+              <AuthPanel onLogin={handleLogin} onRegister={handleRegister} initialError={authError} />
+            ) : (
+              <>
+                {tasksError && (
+                  <p className="storage-notice" role="alert">
+                    <CircleAlert size={19} aria-hidden="true" /> {tasksError}
+                  </p>
+                )}
+                <section className="task-section" aria-labelledby="task-section-title">
+                  <div className="section-heading">
+                    <h2 id="task-section-title">{activeFilter}</h2>
+                    <span>{visibleTasks.length} {visibleTasks.length === 1 ? 'task' : 'tasks'}</span>
+                  </div>
+                  {tasksLoading ? (
+                    <div className="empty-state" role="status">
+                      <p>Loading tasks...</p>
                     </div>
-                    {visibleTasks.length ? (
-                      <div className="task-grid" key={activeFilter}>
-                        {visibleTasks.map((task) => <TaskCard key={task.id} task={task} />)}
-                      </div>
-                    ) : (
-                      <div className="empty-state">
-                        <ClipboardList size={27} aria-hidden="true" />
-                        <p>No tasks in this view.</p>
-                      </div>
-                    )}
-                  </section>
-                  <p className="visually-hidden" role="status">{announcement}</p>
-                </>
-              )} />
-              <Route path="/analytics" element={<AnalyticsPage taskCount={tasks.length} counts={counts} showSamples={showSamples} />} />
-              <Route path="/settings" element={<SettingsPage showSamples={showSamples} onSamplePreferenceChange={changeSamplePreference} preferenceSaved={preferenceSaved} />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+                  ) : visibleTasks.length ? (
+                    <div className="task-grid">
+                      {visibleTasks.map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          currentUser={user}
+                          onStatusChange={handleStatusChange}
+                          onDelete={handleDeleteTask}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="empty-state">
+                      <ClipboardList size={27} aria-hidden="true" />
+                      <p>No tasks in this view.</p>
+                    </div>
+                  )}
+                </section>
+                <WorkspaceLivePanel
+                  currentUser={user}
+                  socketConnected={socketConnected}
+                  activities={activities}
+                  messages={messages}
+                  loading={liveLoading}
+                  unreadCount={unreadCount}
+                  onClearUnread={() => setUnreadCount(0)}
+                />
+              </>
+            )}
+            <p className="visually-hidden" role="status">{announcement}</p>
           </div>
         </main>
       </div>
-      {isTasksPage && formOpen && <TaskCreationForm onCreate={createTask} onClose={closeForm} />}
+      <ActivityToasts toasts={toasts} onDismiss={dismissToast} />
+      {formOpen && <TaskCreationForm onCreate={createTask} onClose={closeForm} />}
     </>
   )
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <BrowserRouter><App /></BrowserRouter>
-  </StrictMode>,
-)
+createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>)

@@ -22,4 +22,20 @@ const taskSchema = new mongoose.Schema({
 taskSchema.index({ status: 1, priority: 1 })
 taskSchema.index({ owner: 1 })
 
+taskSchema.set('toJSON', {
+  transform: (_document, returned) => {
+    returned.id = returned._id.toString()
+    delete returned._id
+    delete returned.__v
+    if (returned.attachment && returned.attachment._id) {
+      returned.attachment = {
+        ...returned.attachment,
+        id: returned.attachment._id.toString(),
+      }
+      delete returned.attachment._id
+    }
+    return returned
+  },
+})
+
 export default mongoose.model('Task', taskSchema)

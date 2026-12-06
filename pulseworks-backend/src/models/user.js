@@ -18,6 +18,8 @@ const userSchema = new mongoose.Schema({
 
 userSchema.set('toJSON', {
   transform: (_document, returned) => {
+    returned.id = returned._id.toString()
+    delete returned._id
     delete returned.passwordHash
     delete returned.__v
     return returned

@@ -24,140 +24,95 @@ export function TaskCreationForm({ onCreate, onClose }) {
   const dialogRef = useRef(null)
   const titleRef = useRef(null)
   const [errors, setErrors] = useState({})
-  const [attachment, setAttachment] = useState(null)
-  const [uploading, setUploading] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
     dialog.showModal()
-    titleRef.current.focus()
-    return () => dialog.close()
+    titleRef.current?.focus()
+    return () => {
+      if (dialog.open) dialog.close()
+    }
   }, [])
 
   useEffect(() => {
-    dialogRef.current.querySelector('[aria-invalid="true"]')?.focus()
+    dialogRef.current?.querySelector('[aria-invalid="true"]')?.focus()
   }, [errors])
 
   function closeForm() {
-    dialogRef.current.close()
+    if (dialogRef.current?.open) dialogRef.current.close()
     onClose()
-  }
-
-  function handleCancel(event) {
-    event.preventDefault()
-    closeForm()
-  }
-
-  function handleAttachment(event) {
-    const file = event.target.files?.[0] ?? null
-    if (!file) {
-      setAttachment(null)
-      return
-    }
-    if (!file.type.startsWith('image/')) {
-      setAttachment(null)
-      setErrors((current) => ({ ...current, attachment: 'Choose an image file.' }))
-      event.target.value = ''
-      return
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setAttachment(null)
-      setErrors((current) => ({ ...current, attachment: 'The image must be 5 MB or smaller.' }))
-      event.target.value = ''
-      return
-    }
-    setErrors((current) => ({ ...current, attachment: undefined }))
-    setAttachment(file)
   }
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (submitting) return
+
     const form = event.currentTarget
-    const data = Object.fromEntries(new FormData(form).entries())
+    const data = Object.fromEntries(new FormData(form))
     if (form.elements.dueDate.validity.badInput) data.dueDate = null
 
     const result = taskInputSchema.safeParse(data)
-    if (result.success) {
-      if (attachment) {
-        setUploading(true)
-        const multipart = new FormData()
-        Object.entries(result.data).forEach(([key, value]) => {
-          if (value !== undefined && value !== null) multipart.append(key, value)
-        })
-        multipart.append('attachment', attachment)
-
-        try {
-          const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, '') || 'http://localhost:4000'
-          const response = await fetch(`${apiUrl}/api/tasks`, { method: 'POST', credentials: 'include', body: multipart })
-          const created = await response.json()
-          if (!response.ok) throw new Error(created.error || 'Could not upload the attachment')
-          dialogRef.current.close()
-          onCreate({ ...created, id: created._id })
-          return
-        } catch (error) {
-          setErrors({ form: error.message })
-        } finally {
-          setUploading(false)
-        }
-      } else {
-        dialogRef.current.close()
-        onCreate(result.data)
+    if (!result.success) {
+      const nextErrors = {}
+      for (const issue of result.error.issues) {
+        const field = issue.path[0] ?? 'form'
+        nextErrors[field] ??= issue.message
       }
+      setErrors(nextErrors)
       return
     }
 
-    const nextErrors = {}
-    for (const issue of result.error.issues) {
-      const field = issue.path[0] ?? 'form'
-      nextErrors[field] ??= issue.message
+    setErrors({})
+    setSubmitting(true)
+    try {
+      await onCreate(result.data)
+      if (dialogRef.current?.open) dialogRef.current.close()
+    } catch (error) {
+      setErrors({ form: error.message || 'Unable to create task.' })
+    } finally {
+      setSubmitting(false)
     }
-    setErrors(nextErrors)
+  }
+
+  function handleCancel(event) {
+    event.preventDefault()
+    if (!submitting) closeForm()
   }
 
   return (
     <dialog className="task-dialog" ref={dialogRef} aria-labelledby="task-dialog-title" onCancel={handleCancel}>
       <div className="dialog-header">
         <h2 id="task-dialog-title">New task</h2>
-        <button className="icon-button" type="button" aria-label="Close new task" onClick={closeForm}>
+        <button className="icon-button" type="button" aria-label="Close new task" disabled={submitting} onClick={closeForm}>
           <X size={22} aria-hidden="true" />
         </button>
       </div>
       <form aria-label="Task details" noValidate onSubmit={handleSubmit}>
         <Field name="title" label="Title" error={errors.title}>
-          {(props) => <input {...props} ref={titleRef} type="text" />}
+          {(props) => <input {...props} ref={titleRef} type="text" disabled={submitting} />}
         </Field>
         <Field name="description" label="Description" optional error={errors.description}>
-          {(props) => <textarea {...props} rows={3} />}
+          {(props) => <textarea {...props} rows={3} disabled={submitting} />}
         </Field>
         <div className="form-row">
           <Field name="priority" label="Priority" error={errors.priority}>
             {(props) => (
-              <select {...props} defaultValue="">
+              <select {...props} defaultValue="" disabled={submitting}>
                 <option value="" disabled>Select a priority</option>
                 {priorities.map((priority) => <option key={priority}>{priority}</option>)}
               </select>
             )}
           </Field>
           <Field name="dueDate" label="Due date" optional error={errors.dueDate}>
-            {(props) => <input {...props} type="date" />}
+            {(props) => <input {...props} type="date" disabled={submitting} />}
           </Field>
         </div>
-        <Field name="attachment" label="Attachment" optional error={errors.attachment}>
-          {(props) => (
-            <input
-              {...props}
-              type="file"
-              accept="image/*"
-              onChange={handleAttachment}
-              disabled={uploading}
-            />
-          )}
-        </Field>
         {errors.form && <p className="field-error" role="alert">{errors.form}</p>}
         <div className="dialog-actions">
-          <button className="button secondary" type="button" onClick={closeForm}>Cancel</button>
-          <button className="button primary" type="submit" disabled={uploading}>
-            {uploading ? 'Uploading...' : <><Plus size={18} aria-hidden="true" /> Create task</>}
+          <button className="button secondary" type="button" disabled={submitting} onClick={closeForm}>Cancel</button>
+          <button className="button primary" type="submit" disabled={submitting}>
+            <Plus size={18} aria-hidden="true" /> {submitting ? 'Creating...' : 'Create task'}
           </button>
         </div>
       </form>

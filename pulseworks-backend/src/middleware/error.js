@@ -21,6 +21,11 @@ export function errorHandler(error, req, res, next) {
     return res.status(409).json({ error: 'A record with that value already exists' })
   }
 
+  if (error.name === 'MulterError') {
+    const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400
+    return res.status(status).json({ error: error.message })
+  }
+
   const status = error.status || error.statusCode || 500
   const message = status >= 500 && process.env.NODE_ENV === 'production'
     ? 'Internal server error'

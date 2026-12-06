@@ -43,11 +43,12 @@ router.post('/summarize', rateLimit, [
   handleValidation,
 ], async (req, res, next) => {
   try {
-    const apiKey = process.env.AI_API_KEY
+    const apiKey = (process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY)?.trim()
     if (!apiKey) return res.status(503).json({ error: 'AI summarization is not configured on the server.' })
 
-    const endpoint = process.env.AI_API_URL || 'https://api.openai.com/v1/chat/completions'
-    const model = process.env.AI_MODEL || 'gpt-4o-mini'
+    const usingOpenRouter = !process.env.AI_API_KEY && Boolean(process.env.OPENROUTER_API_KEY) || apiKey.startsWith('sk-or-')
+    const endpoint = process.env.AI_API_URL || (usingOpenRouter ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions')
+    const model = process.env.AI_MODEL || (usingOpenRouter ? 'openai/gpt-4o-mini' : 'gpt-4o-mini')
     const { title, description = '', priority = 'Not set', status = 'To Do', dueDate } = req.body
 
     const taskContext = [
