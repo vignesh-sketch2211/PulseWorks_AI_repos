@@ -19,12 +19,20 @@ function jwtSecret() {
   return process.env.JWT_SECRET
 }
 
+function sessionCookieOptions() {
+  const isProduction = process.env.NODE_ENV === 'production'
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
+    path: '/',
+  }
+}
+
 function setSessionCookie(res, user) {
   const token = jwt.sign({ sub: user._id.toString(), role: user.role, name: user.name }, jwtSecret(), { expiresIn: '7d' })
   res.cookie('access_token', token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    ...sessionCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
   })
 }
@@ -63,7 +71,7 @@ router.post('/login', [
 })
 
 router.post('/logout', (_req, res) => {
-  res.clearCookie('access_token', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' })
+  res.clearCookie('access_token', sessionCookieOptions())
   res.status(204).send()
 })
 

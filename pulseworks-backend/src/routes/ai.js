@@ -12,8 +12,14 @@ const windowMs = Number(process.env.AI_RATE_LIMIT_WINDOW_MS) || 60 * 60 * 1000
 function rateLimit(req, res, next) {
   const now = Date.now()
   const key = req.user.sub
-  const existing = requestsByUser.get(key) || []
-  const active = existing.filter((timestamp) => timestamp > now - windowMs)
+
+  for (const [entryKey, timestamps] of requestsByUser.entries()) {
+    const valid = timestamps.filter((timestamp) => timestamp > now - windowMs)
+    if (valid.length === 0) requestsByUser.delete(entryKey)
+    else if (valid.length !== timestamps.length) requestsByUser.set(entryKey, valid)
+  }
+
+  const active = requestsByUser.get(key) || []
 
   if (active.length >= maxRequests) {
     const resetAt = active[0] + windowMs
@@ -43,11 +49,12 @@ router.post('/summarize', rateLimit, [
   handleValidation,
 ], async (req, res, next) => {
   try {
-    const apiKey = process.env.AI_API_KEY
+    const apiKey = (process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY || '').trim()
     if (!apiKey) return res.status(503).json({ error: 'AI summarization is not configured on the server.' })
 
-    const endpoint = process.env.AI_API_URL || 'https://api.openai.com/v1/chat/completions'
-    const model = process.env.AI_MODEL || 'gpt-4o-mini'
+    const usingOpenRouter = (!process.env.AI_API_KEY && Boolean(process.env.OPENROUTER_API_KEY)) || apiKey.startsWith('sk-or-')
+    const endpoint = (process.env.AI_API_URL || (usingOpenRouter ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions')).trim()
+    const model = (process.env.AI_MODEL || (usingOpenRouter ? 'openai/gpt-4o-mini' : 'gpt-4o-mini')).trim()
     const { title, description = '', priority = 'Not set', status = 'To Do', dueDate } = req.body
 
     const taskContext = [
@@ -58,12 +65,18 @@ router.post('/summarize', rateLimit, [
       dueDate ? `Due date: ${dueDate}` : 'Due date: Not set',
     ].join('\n')
 
+    const headers = {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    }
+    if (endpoint.includes('openrouter.ai')) {
+      headers['HTTP-Referer'] = 'https://pulseworks-ai-repos-pulsework-main.vercel.app'
+      headers['X-Title'] = 'PulseWorks AI'
+    }
+
     const providerResponse = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
+      headers,
       body: JSON.stringify({
         model,
         temperature: 0.2,
@@ -87,7 +100,9 @@ router.post('/summarize', rateLimit, [
 
     res.json({ summary, model })
   } catch (error) {
-    if (error.name === 'TimeoutError') return res.status(504).json({ error: 'The AI provider timed out.' })
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return res.status(504).json({ error: 'The AI provider timed out.' })
+    }
     next(error)
   }
 })
