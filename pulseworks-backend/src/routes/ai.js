@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { body } from 'express-validator'
 import { requireAuth } from '../middleware/auth.js'
 import { handleValidation } from '../middleware/validate.js'
+import { generateChatCompletion } from '../services/aiClient.js'
 
 const router = Router()
 const requestsByUser = new Map()
@@ -43,12 +44,6 @@ router.post('/summarize', rateLimit, [
   handleValidation,
 ], async (req, res, next) => {
   try {
-    const apiKey = (process.env.AI_API_KEY || process.env.OPENROUTER_API_KEY)?.trim()
-    if (!apiKey) return res.status(503).json({ error: 'AI summarization is not configured on the server.' })
-
-    const usingOpenRouter = !process.env.AI_API_KEY && Boolean(process.env.OPENROUTER_API_KEY) || apiKey.startsWith('sk-or-')
-    const endpoint = process.env.AI_API_URL || (usingOpenRouter ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions')
-    const model = process.env.AI_MODEL || (usingOpenRouter ? 'openai/gpt-4o-mini' : 'gpt-4o-mini')
     const { title, description = '', priority = 'Not set', status = 'To Do', dueDate } = req.body
 
     const taskContext = [
@@ -59,36 +54,17 @@ router.post('/summarize', rateLimit, [
       dueDate ? `Due date: ${dueDate}` : 'Due date: Not set',
     ].join('\n')
 
-    const providerResponse = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 180,
-        messages: [
-          { role: 'system', content: 'You summarize work tasks for a team dashboard. Return exactly a short 1-2 sentence summary, followed by 2-4 concise action-oriented bullet points. Do not invent details.' },
-          { role: 'user', content: `Summarize this task:\n${taskContext}` },
-        ],
-      }),
-      signal: AbortSignal.timeout(30_000),
+    const { content: summary, model } = await generateChatCompletion({
+      temperature: 0.2,
+      maxTokens: 180,
+      messages: [
+        { role: 'system', content: 'You summarize work tasks for a team dashboard. Return exactly a short 1-2 sentence summary, followed by 2-4 concise action-oriented bullet points. Do not invent details.' },
+        { role: 'user', content: `Summarize this task:\n${taskContext}` },
+      ],
     })
-
-    const data = await providerResponse.json().catch(() => null)
-    if (!providerResponse.ok) {
-      const detail = data?.error?.message || data?.message
-      return res.status(502).json({ error: detail ? `AI provider error: ${detail}` : 'The AI provider request failed.' })
-    }
-
-    const summary = data?.choices?.[0]?.message?.content?.trim()
-    if (!summary) return res.status(502).json({ error: 'The AI provider returned an empty summary.' })
 
     res.json({ summary, model })
   } catch (error) {
-    if (error.name === 'TimeoutError') return res.status(504).json({ error: 'The AI provider timed out.' })
     next(error)
   }
 })

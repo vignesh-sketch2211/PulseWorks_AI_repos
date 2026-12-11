@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Activity, Bell, CalendarDays, CheckCircle2, Circle, CircleDot, LayoutGrid, LogOut, Menu, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { summarizeTask } from './api.js'
+import { TaskAttachmentsPanel } from './task-attachments.jsx'
 import { allTasksFilter, loginInputSchema, registerInputSchema, statuses } from './tasks.js'
 
 const icons = {
@@ -204,7 +205,7 @@ export function AuthPanel({ onLogin, onRegister, initialError }) {
   )
 }
 
-export function TaskCard({ task, currentUser, onStatusChange, onDelete }) {
+export function TaskCard({ task, currentUser, onStatusChange, onDelete, onTaskUpdated }) {
   const StatusIcon = icons[task.status] || Circle
   const [updating, setUpdating] = useState(false)
   const [summary, setSummary] = useState('')
@@ -274,6 +275,7 @@ export function TaskCard({ task, currentUser, onStatusChange, onDelete }) {
         </div>
       )}
       {summaryError && <p className="field-error" role="alert">{summaryError}</p>}
+      <TaskAttachmentsPanel task={task} canManage={canManage} onTaskUpdated={onTaskUpdated} />
       <footer className="task-card-footer">
         <span className={`priority-label ${task.priority.toLowerCase()}`}>
           <span className="priority-dot" aria-hidden="true" /> {task.priority} priority

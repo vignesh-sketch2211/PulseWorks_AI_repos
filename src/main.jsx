@@ -255,6 +255,10 @@ function App() {
     }
   }
 
+  function handleTaskUpdated(updatedTask) {
+    setTasks((prev) => prev.map((item) => (item.id === updatedTask.id ? updatedTask : item)))
+  }
+
   function closeForm() {
     setFormOpen(false)
     newTaskRef.current?.focus()
@@ -312,6 +316,7 @@ function App() {
                           currentUser={user}
                           onStatusChange={handleStatusChange}
                           onDelete={handleDeleteTask}
+                          onTaskUpdated={handleTaskUpdated}
                         />
                       ))}
                     </div>

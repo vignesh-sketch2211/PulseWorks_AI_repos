@@ -1,5 +1,14 @@
 import mongoose from 'mongoose'
 
+const documentAttachmentSchema = new mongoose.Schema({
+  filename: { type: String, required: true, trim: true },
+  originalName: { type: String, required: true, trim: true },
+  mimeType: { type: String, required: true },
+  size: { type: Number, required: true, max: 5 * 1024 * 1024 },
+  chunkCount: { type: Number, required: true, min: 0 },
+  uploadedAt: { type: Date, default: Date.now },
+})
+
 const taskSchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, minlength: 1, maxlength: 120 },
   description: { type: String, trim: true, maxlength: 1000, default: '' },
@@ -17,6 +26,10 @@ const taskSchema = new mongoose.Schema({
     },
     default: null,
   },
+  attachments: {
+    type: [documentAttachmentSchema],
+    default: [],
+  },
 }, { timestamps: true })
 
 taskSchema.index({ status: 1, priority: 1 })
@@ -33,6 +46,14 @@ taskSchema.set('toJSON', {
         id: returned.attachment._id.toString(),
       }
       delete returned.attachment._id
+    }
+    if (Array.isArray(returned.attachments)) {
+      returned.attachments = returned.attachments.map((item) => {
+        if (!item || !item._id) return item
+        const normalized = { ...item, id: item._id.toString() }
+        delete normalized._id
+        return normalized
+      })
     }
     return returned
   },

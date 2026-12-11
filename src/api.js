@@ -102,6 +102,13 @@ export function deleteTaskAttachment(id, attachmentId) {
   })
 }
 
+export function askTaskAttachments(id, { question, attachmentId } = {}) {
+  return request(`/api/tasks/${encodeURIComponent(id)}/attachments/ask`, {
+    method: 'POST',
+    body: attachmentId ? { question, attachmentId } : { question },
+  })
+}
+
 export function summarizeTask(payload) {
   return request('/api/ai/summarize', {
     method: 'POST',
